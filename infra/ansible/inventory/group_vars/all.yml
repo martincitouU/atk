@@ -5,6 +5,11 @@ ansible_aws_ssm_region: us-east-2
 # Endpoint regional explícito: con el global, las URLs firmadas de buckets
 # fuera de us-east-1 pueden fallar con redirecciones.
 ansible_aws_ssm_bucket_endpoint_url: https://s3.us-east-2.amazonaws.com
+# Tiempo máximo que Ansible espera a que termine un comando por SSM. El
+# plugin corta a los 60 s por defecto, y construir la imagen en la VM
+# (npm ci + compilar el front, con 1 GB de RAM) tarda varios minutos: sin
+# esto Ansible da la VM por inalcanzable mientras la construcción sigue.
+ansible_aws_ssm_timeout: 1200
 
 # Rutas en la VM
 atk_root: /srv/atk
