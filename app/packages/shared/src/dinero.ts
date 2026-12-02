@@ -195,6 +195,92 @@ export function dentroDeDesviacion(tasaE6: bigint, pizarraE6: bigint, maximoPctE
 }
 
 /**
+ * Redondeo del pago en efectivo de la Ley 20.956: el total se lleva a la
+ * decena de pesos. Si termina en 1 a 5 baja; si termina en 6 a 9 sube
+ * (1.254 → 1.250, 1.255 → 1.250, 1.256 → 1.260). Un total con fracción
+ * (100,1 al cambiar pesos argentinos) se redondea igual: 100,1 → 100.
+ *
+ * Es la excepción a «a favor de la casa»: la ley manda, y en el 5 baja.
+ *
+ * El valor exacto llega como fracción (numerador / denominador, ambos en la
+ * unidad mínima de la moneda base) para no redondear dos veces.
+ */
+export function redondearEfectivo(numerador: bigint, denominador: bigint, decimalesBase: number): bigint {
+  if (denominador <= 0n) throw new RangeError("El denominador debe ser positivo");
+  if (numerador < 0n) throw new RangeError("El redondeo del efectivo es para montos positivos");
+  // Una decena de pesos, en la unidad mínima de la moneda base
+  const decena = 10n * potencia10(decimalesBase);
+  const cinco = 5n * potencia10(decimalesBase);
+  const bloque = denominador * decena;
+  const decenas = numerador / bloque;
+  const resto = numerador % bloque; // lo que pasa de la decena, ×denominador
+  return (resto <= cinco * denominador ? decenas : decenas + 1n) * decena;
+}
+
+/** Monto exacto en moneda base de montoDivisa × tasa, como fracción en unidad mínima (sin redondear). */
+export function baseExacta(p: {
+  montoDivisa: bigint;
+  decimalesDivisa: number;
+  tasaE6: bigint;
+  decimalesBase: number;
+}): { numerador: bigint; denominador: bigint } {
+  return {
+    numerador: p.montoDivisa * p.tasaE6 * potencia10(p.decimalesBase),
+    denominador: potencia10(p.decimalesDivisa) * ESCALA,
+  };
+}
+
+/**
+ * Cómo calza el monto en pesos que trae una fila del histórico con
+ * divisa × tasa (RF-13):
+ *   EXACTO          coincide sin redondear
+ *   REDONDEO_LEGAL  coincide con el redondeo del efectivo (Ley 20.956)
+ *   REDONDEO_PESO   coincide con el valor llevado al peso (hacia arriba o abajo)
+ *   DIFERENCIA      no coincide con nada de lo anterior
+ * Todo lo que no es EXACTO se confirma al importar y deja una nota.
+ * `calculado` es el exacto llevado al peso más cercano; `diferencia`, lo
+ * escrito menos `calculado`.
+ */
+export type CalceTotal = "EXACTO" | "REDONDEO_LEGAL" | "REDONDEO_PESO" | "DIFERENCIA";
+
+export function calzarTotal(p: {
+  montoDivisa: bigint;
+  decimalesDivisa: number;
+  tasaE6: bigint;
+  decimalesBase: number;
+  montoBase: bigint;
+}): { calce: CalceTotal; calculado: bigint; legal: bigint; diferencia: bigint } {
+  const { numerador, denominador } = baseExacta(p);
+  const { calce, calculado, diferencia } = calzarMonto({ numerador, denominador, decimales: p.decimalesBase, escrito: p.montoBase, efectivoLegal: true });
+  return { calce, calculado, legal: redondearEfectivo(numerador, denominador, p.decimalesBase), diferencia };
+}
+
+/**
+ * Como calzarTotal, para cualquier monto: `escrito` (en unidad mínima)
+ * contra el exacto numerador / denominador. Con `efectivoLegal` son pesos
+ * en efectivo y vale la Ley 20.956; sin él (una divisa que entrega la casa)
+ * solo hay EXACTO, REDONDEO_PESO (a la unidad mínima) o DIFERENCIA.
+ */
+export function calzarMonto(p: {
+  numerador: bigint;
+  denominador: bigint;
+  escrito: bigint;
+  efectivoLegal: boolean;
+  /** Decimales de la moneda de `escrito` */
+  decimales: number;
+}): { calce: CalceTotal; calculado: bigint; diferencia: bigint } {
+  const { numerador, denominador, escrito } = p;
+  const calculado = dividir(numerador, denominador, "CERCANO");
+  let calce: CalceTotal;
+  if (escrito * denominador === numerador) calce = "EXACTO";
+  else if (p.efectivoLegal && escrito === redondearEfectivo(numerador, denominador, p.decimales)) calce = "REDONDEO_LEGAL";
+  else if (escrito === dividir(numerador, denominador, "ABAJO") || escrito === dividir(numerador, denominador, "ARRIBA")) {
+    calce = "REDONDEO_PESO";
+  } else calce = "DIFERENCIA";
+  return { calce, calculado, diferencia: escrito - calculado };
+}
+
+/**
  * Lee un decimal escrito como texto ("5", "5.25", "5,25", "-0.5") y lo
  * devuelve ×10^`decimales`, exacto. Rechaza más decimales de los permitidos
  * en vez de redondear en silencio.

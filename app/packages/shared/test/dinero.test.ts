@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
   calcularPrecios,
+  calzarMonto,
+  calzarTotal,
+  redondearEfectivo,
   costoPromedio,
   dentroDeDesviacion,
   dividir,
@@ -178,6 +181,76 @@ describe("leerDecimal: texto a entero escalado, exacto", () => {
 
   it("rechaza más decimales de los permitidos en vez de redondear", () => {
     expect(() => leerDecimal("10,005", 2)).toThrow("más de 2 decimales");
+  });
+});
+
+describe("Ley 20.956: redondeo del pago en efectivo a la decena", () => {
+  it.each([
+    [1_254n, 1n, 0, 1_250n], // termina en 4: baja
+    [1_255n, 1n, 0, 1_250n], // termina en 5: baja (a favor del cliente)
+    [1_256n, 1n, 0, 1_260n], // termina en 6: sube
+    [1_259n, 1n, 0, 1_260n],
+    [1_250n, 1n, 0, 1_250n], // ya en la decena
+    [1_001n, 10n, 0, 100n], // 100,1 (pesos argentinos) → 100
+    [10_051n, 10n, 0, 1_010n], // 1.005,1: pasa del 5 → sube
+    [10_050n, 10n, 0, 1_000n], // 1.005,0 justo: baja
+    [4n, 1n, 0, 0n],
+    [125_400n, 1n, 2, 125_000n], // con 2 decimales: 1.254,00 → 1.250,00
+  ])("%s / %s con %s decimales → %s", (numerador, denominador, decimales, esperado) => {
+    expect(redondearEfectivo(numerador, denominador, decimales)).toBe(esperado);
+  });
+
+  it("rechaza montos negativos y denominador cero", () => {
+    expect(() => redondearEfectivo(-1n, 1n, 0)).toThrow("positivos");
+    expect(() => redondearEfectivo(1n, 0n, 0)).toThrow("denominador");
+  });
+});
+
+describe("RF-13: calce del total de una fila del histórico", () => {
+  // US$ 50,00 (5000 centavos) a 950 → $47.500 exactos
+  const usd = { montoDivisa: 5_000n, decimalesDivisa: 2, tasaE6: 950_000_000n, decimalesBase: 0 };
+  // AR$ 100,00 a 1,001 → $100,1
+  const ars = { montoDivisa: 10_000n, decimalesDivisa: 2, tasaE6: 1_001_000n, decimalesBase: 0 };
+  // US$ 1,32 a 950 → $1.254
+  const chico = { montoDivisa: 132n, decimalesDivisa: 2, tasaE6: 950_000_000n, decimalesBase: 0 };
+  // US$ 10,01 a 950,5 → $9.514,505
+  const fraccion = { montoDivisa: 1_001n, decimalesDivisa: 2, tasaE6: 950_500_000n, decimalesBase: 0 };
+
+  it.each([
+    ["exacto", usd, 47_500n, "EXACTO", 0n],
+    ["con el redondeo legal (1.254 → 1.250)", chico, 1_250n, "REDONDEO_LEGAL", -4n],
+    ["100,1 escrito como 100: redondeo legal", ars, 100n, "REDONDEO_LEGAL", 0n],
+    ["llevado al peso hacia arriba", fraccion, 9_515n, "REDONDEO_PESO", 0n],
+    ["llevado al peso hacia abajo", fraccion, 9_514n, "REDONDEO_PESO", -1n],
+    ["un total que no calza", usd, 47_000n, "DIFERENCIA", -500n],
+  ] as const)("%s", (_nombre, fila, montoBase, calce, diferencia) => {
+    expect(calzarTotal({ ...fila, montoBase })).toMatchObject({ calce, diferencia });
+  });
+
+  it("entrega el cálculo al peso y el legal para mostrarlos", () => {
+    expect(calzarTotal({ ...fraccion, montoBase: 1n })).toMatchObject({ calculado: 9_515n, legal: 9_510n });
+  });
+});
+
+describe("calzarMonto: un total en divisa (sin Ley 20.956)", () => {
+  // $25.001 × 0,00105 = US$ 26,25105 (en centavos: 2.625,105)
+  const exacto = { numerador: 2_625_105n, denominador: 1_000n, decimales: 2, efectivoLegal: false };
+  it.each([
+    ["exacto", { ...exacto, numerador: 2_625_000n }, 2_625n, "EXACTO"],
+    ["al centavo hacia abajo", exacto, 2_625n, "REDONDEO_PESO"],
+    ["al centavo hacia arriba", exacto, 2_626n, "REDONDEO_PESO"],
+    ["a la decena no es legal en divisa", exacto, 2_630n, "DIFERENCIA"],
+  ] as const)("%s", (_nombre, p, escrito, calce) => {
+    expect(calzarMonto({ ...p, escrito })).toMatchObject({ calce });
+  });
+
+  it("con pesos en efectivo sí vale la Ley 20.956", () => {
+    // $1.254 (exacto) escrito como $1.250
+    expect(calzarMonto({ numerador: 1_254n, denominador: 1n, decimales: 0, escrito: 1_250n, efectivoLegal: true })).toMatchObject({
+      calce: "REDONDEO_LEGAL",
+      calculado: 1_254n,
+      diferencia: -4n,
+    });
   });
 });
 
