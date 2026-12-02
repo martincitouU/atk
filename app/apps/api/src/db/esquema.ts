@@ -210,6 +210,7 @@ export const loteMigracion = sqliteTable("lote_migracion", {
   importadoPor: entero("importado_por").notNull().references(() => usuario.id),
   importadoEn: fecha("importado_en").notNull().default(AHORA_MS),
   observaciones: text("observaciones"),
+  archivoSha256: text("archivo_sha256"),
 });
 
 export const loteMigracionRechazo = sqliteTable("lote_migracion_rechazo", {
@@ -257,6 +258,34 @@ export const operacion = sqliteTable("operacion", {
   realizadaEn: fecha("realizada_en").notNull().default(AHORA_MS),
   registradaEn: fecha("registrada_en").notNull().default(AHORA_MS),
   observacion: text("observacion"),
+  idOrigen: text("id_origen"),
+});
+
+export const notaOperacion = sqliteTable("nota_operacion", {
+  id: idAutomatico(),
+  operacionId: entero("operacion_id").notNull().references(() => operacion.id),
+  tipo: text("tipo", { enum: ["REDONDEO", "COMENTARIO"] }).notNull(),
+  calce: text("calce", { enum: ["REDONDEO_LEGAL", "REDONDEO_PESO", "DIFERENCIA"] }),
+  montoCalculado: dinero("monto_calculado"),
+  texto: text("texto").notNull(),
+  usuarioId: entero("usuario_id").notNull().references(() => usuario.id),
+  creadaEn: fecha("creada_en").notNull().default(AHORA_MS),
+});
+
+export const canjeHistorico = sqliteTable("canje_historico", {
+  id: idAutomatico(),
+  loteMigracionId: entero("lote_migracion_id").notNull().references(() => loteMigracion.id),
+  fila: entero("fila").notNull(),
+  idOrigen: text("id_origen").notNull(),
+  monedaEntra: text("moneda_entra").notNull().references(() => moneda.codigo),
+  montoEntra: dinero("monto_entra").notNull(),
+  tasaE6: dinero("tasa_e6").notNull(),
+  monedaSale: text("moneda_sale").notNull().references(() => moneda.codigo),
+  montoSale: dinero("monto_sale").notNull(),
+  montoBase: dinero("monto_base").notNull(),
+  fuente: text("fuente").notNull(),
+  operacionCompraId: entero("operacion_compra_id").notNull().unique().references(() => operacion.id),
+  operacionVentaId: entero("operacion_venta_id").notNull().unique().references(() => operacion.id),
 });
 
 export const reporteRoe = sqliteTable("reporte_roe", {

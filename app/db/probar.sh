@@ -295,6 +295,76 @@ debe_fallar "rechazo sin causa" "$RECHAZO VALUES (1, 8, ' ', NULL);" "CHECK cons
 debe_fallar "fila cero" "$RECHAZO VALUES (1, 0, 'x', NULL);" "CHECK constraint failed"
 debe_fallar "modificar un rechazo" "UPDATE lote_migracion_rechazo SET causa = 'otra';" "solo inserción"
 debe_fallar "borrar un rechazo" "DELETE FROM lote_migracion_rechazo;" "solo inserción"
+debe_fallar "modificar un lote" "UPDATE lote_migracion SET filas_importadas = 9;" "solo inserción"
+debe_fallar "borrar un lote" "DELETE FROM lote_migracion WHERE id = 1;" "solo inserción"
+SHA="'$(printf 'a%.0s' {1..64})'"
+debe_funcionar "lote con el SHA-256 del archivo" \
+    "INSERT INTO lote_migracion (archivo_origen, caja_id, importado_por, archivo_sha256) VALUES ('enero.xlsx', 1, 1, $SHA);"
+debe_fallar "el mismo archivo dos veces" \
+    "INSERT INTO lote_migracion (archivo_origen, caja_id, importado_por, archivo_sha256) VALUES ('copia.xlsx', 1, 1, $SHA);" \
+    "UNIQUE constraint failed"
+debe_fallar "SHA-256 mal escrito" \
+    "INSERT INTO lote_migracion (archivo_origen, caja_id, importado_por, archivo_sha256) VALUES ('x.xlsx', 1, 1, 'ABC');" \
+    "CHECK constraint failed"
+# Operación importada del lote 2 con id de la planilla
+historica() {
+    echo "INSERT INTO operacion (caja_id, usuario_id, tipo, moneda_codigo, monto_divisa, tasa_aplicada_e6, monto_base,
+          origen, lote_migracion_id, estado, confirmada_por, confirmada_en, realizada_en, id_origen)
+          VALUES (1, 1, 'COMPRA', 'USD', 5000, 950000000, $2, 'MIGRACION', 2, 'CONFIRMADA', 1, $AHORA, 1704067200000, '$1');"
+}
+debe_funcionar "importar con el id de la planilla" "$(historica 17 47500)"
+debe_fallar "el mismo id dos veces en un lote" "$(historica 17 47500)" "UNIQUE constraint failed"
+debe_fallar "id de origen en una operación del sistema" \
+    "INSERT INTO operacion (caja_id, turno_id, usuario_id, tipo, moneda_codigo, monto_divisa, tasa_aplicada_e6,
+       monto_base, id_origen) VALUES (1, 1, 3, 'VENTA', 'USD', 10000, 954100000, 95410, '5');" "Solo una operación importada"
+debe_fallar "cambiar el id de origen" "UPDATE operacion SET id_origen = '99' WHERE id_origen = '17';" "no se modifica"
+
+echo "Notas de seguimiento (RF-13)"
+debe_funcionar "importar con el total redondeado" "$(historica 18 47000)"
+OP="(SELECT id FROM operacion WHERE id_origen = '18')"
+NOTA="INSERT INTO nota_operacion (operacion_id, tipo, calce, monto_calculado, texto, usuario_id)"
+debe_funcionar "nota de redondeo de la importación" \
+    "$NOTA VALUES ($OP, 'REDONDEO', 'DIFERENCIA', 47500, 'El Excel dice \$47.000; divisa × tasa da \$47.500', 1);"
+debe_fallar "nota de redondeo sin el cálculo" \
+    "$NOTA VALUES ($OP, 'REDONDEO', 'DIFERENCIA', NULL, 'x', 1);" "CHECK constraint failed"
+debe_fallar "comentario con calce" "$NOTA VALUES ($OP, 'COMENTARIO', 'DIFERENCIA', 1, 'x', 1);" "CHECK constraint failed"
+debe_funcionar "comentario de seguimiento" \
+    "INSERT INTO nota_operacion (operacion_id, tipo, texto, usuario_id) VALUES ($OP, 'COMENTARIO', 'Se cobró \$47.000 por descuento', 1);"
+debe_fallar "comentario vacío" \
+    "INSERT INTO nota_operacion (operacion_id, tipo, texto, usuario_id) VALUES ($OP, 'COMENTARIO', '  ', 1);" "CHECK constraint failed"
+debe_fallar "modificar una nota" "UPDATE nota_operacion SET texto = 'otro';" "solo inserción"
+debe_fallar "borrar una nota" "DELETE FROM nota_operacion;" "solo inserción"
+
+echo "Canjes entre divisas del histórico (RF-13)"
+# Partes de un canje en el lote 2: compra de 100 USD y venta de 92 EUR, ambas por $95.000
+parte() {
+    echo "INSERT INTO operacion (caja_id, usuario_id, tipo, moneda_codigo, monto_divisa, tasa_aplicada_e6, monto_base,
+          origen, lote_migracion_id, estado, confirmada_por, confirmada_en, realizada_en)
+          VALUES (1, 1, '$1', '$2', $3, 950000000, 95000, 'MIGRACION', 2, 'CONFIRMADA', 1, $AHORA, 1704067200000);"
+}
+debe_funcionar "importar la compra y la venta de un canje" "$(parte COMPRA USD 10000) $(parte VENTA EUR 9200)"
+COMPRA="(SELECT max(id) - 1 FROM operacion)"
+VENTA="(SELECT max(id) FROM operacion)"
+CANJE="INSERT INTO canje_historico (lote_migracion_id, fila, id_origen, moneda_entra, monto_entra, tasa_e6,
+       moneda_sale, monto_sale, monto_base, fuente, operacion_compra_id, operacion_venta_id)"
+debe_fallar "un canje con las partes al revés" \
+    "$CANJE VALUES (2, 9, '30', 'USD', 10000, 920000, 'EUR', 9200, 95000, 'compras de USD del 01-01-2024', $VENTA, $COMPRA);" \
+    "Las partes de un canje"
+debe_fallar "un canje por otros pesos que sus partes" \
+    "$CANJE VALUES (2, 9, '30', 'USD', 10000, 920000, 'EUR', 9200, 90000, 'compras de USD del 01-01-2024', $COMPRA, $VENTA);" \
+    "Las partes de un canje"
+debe_fallar "un canje en otro lote que sus partes" \
+    "$CANJE VALUES (1, 9, '30', 'USD', 10000, 920000, 'EUR', 9200, 95000, 'compras de USD del 01-01-2024', $COMPRA, $VENTA);" \
+    "Las partes de un canje"
+debe_fallar "un canje de una moneda a sí misma" \
+    "$CANJE VALUES (2, 9, '30', 'USD', 10000, 1000000, 'USD', 10000, 95000, 'x', $COMPRA, $VENTA);" "Las partes de un canje"
+debe_funcionar "registrar el canje con sus dos partes" \
+    "$CANJE VALUES (2, 9, '30', 'USD', 10000, 920000, 'EUR', 9200, 95000, 'compras de USD del 01-01-2024', $COMPRA, $VENTA);"
+debe_fallar "el mismo id de canje dos veces en un lote" \
+    "$(parte COMPRA USD 10000) $(parte VENTA EUR 9200)
+     $CANJE VALUES (2, 10, '30', 'USD', 10000, 920000, 'EUR', 9200, 95000, 'x', $COMPRA, $VENTA);" "UNIQUE constraint failed"
+debe_fallar "modificar un canje" "UPDATE canje_historico SET monto_base = 1;" "solo inserción"
+debe_fallar "borrar un canje" "DELETE FROM canje_historico;" "solo inserción"
 
 echo "Reporte de Operaciones en Efectivo (RF-19)"
 ROE="INSERT INTO reporte_roe (anio, trimestre, umbral_usd, cantidad_operaciones, generado_por)"
