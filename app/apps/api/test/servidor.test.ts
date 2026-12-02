@@ -15,7 +15,7 @@ describe("GET /health", () => {
     const respuesta = await app.inject({ method: "GET", url: "/health" });
 
     expect(respuesta.statusCode).toBe(200);
-    expect(respuesta.json()).toEqual({ status: "ok", migraciones: ["0001_esquema.sql", "0002_cuenta_cliente.sql"], configurada: false });
+    expect(respuesta.json()).toEqual({ status: "ok", migraciones: ["0001_esquema.sql", "0002_cuenta_cliente.sql", "0003_historico.sql", "0004_canje_historico.sql"], configurada: false });
     await app.close();
   });
 

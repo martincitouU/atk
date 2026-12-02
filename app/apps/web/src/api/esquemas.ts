@@ -14,6 +14,7 @@ import {
   cambiosUsuario,
   entradaCliente,
   entradaGasto,
+  entradaHistorico,
   entradaIngresoRetiro,
   entradaAjusteCaja,
   entradaOperacion,
@@ -362,6 +363,160 @@ export const Sesion = z.object({ usuario: z.object({ id, nombre: z.string(), rol
 // ---------------------------------------------------------------------------
 // Rutas (docs/api.md)
 
+// ---------------------------------------------------------------------------
+// Histórico (RF-13) y notas de seguimiento
+
+export const CALCES = ["REDONDEO_LEGAL", "REDONDEO_PESO", "DIFERENCIA"] as const;
+export const Calce = z.enum(CALCES);
+
+/** Una operación leída del Excel, como la devuelve la simulación. */
+export const OperacionLeida = z.object({
+  fila: z.number().int(),
+  fecha: z.string(),
+  idOrigen: z.string(),
+  tipo: z.enum(TIPOS_OPERACION),
+  monedaCodigo: z.string(),
+  montoDivisa: dinero,
+  tasaE6: dinero,
+  montoBase: dinero,
+  calce: z.enum(["EXACTO", ...CALCES]),
+  montoCalculado: dinero,
+});
+
+/**
+ * Un total que no calza con monto × tasa. El total es lo que sale: pesos en
+ * una COMPRA, la divisa en una VENTA (monedaTotal); montoCalculado va en esa
+ * moneda.
+ */
+export const RedondeoPorConfirmar = z.object({
+  fila: z.number().int(),
+  idOrigen: z.string(),
+  fecha: z.string(),
+  monedaCodigo: z.string(),
+  calce: Calce,
+  tipo: z.enum(TIPOS_OPERACION),
+  montoBase: dinero,
+  montoDivisa: dinero,
+  monedaTotal: z.string(),
+  decimalesTotal: z.number().int(),
+  montoCalculado: dinero,
+  /** monto × tasa sin redondear, ya en formato chileno */
+  totalExacto: z.string(),
+  /** Lo escrito en la casilla del total, ya en formato chileno; null si el Excel no lo trae */
+  totalEscrito: z.string().nullable(),
+});
+
+/**
+ * Un canje entre dos divisas: entra como COMPRA de monedaEntra y VENTA de
+ * monedaSale, las dos por montoBase pesos (P), estimado según `fuente`.
+ */
+export const CanjeHistorico = z.object({
+  fila: z.number().int(),
+  fecha: z.string(),
+  idOrigen: z.string(),
+  monedaEntra: z.string(),
+  montoEntra: dinero,
+  decimalesEntra: z.number().int(),
+  /** La tasa del Excel: sale = entra × tasa */
+  tasaE6: dinero,
+  monedaSale: z.string(),
+  montoSale: dinero,
+  decimalesSale: z.number().int(),
+  calce: z.enum(["EXACTO", ...CALCES]),
+  montoCalculado: dinero,
+  totalExacto: z.string(),
+  totalEscrito: z.string().nullable(),
+  montoBase: dinero,
+  precioCompraE6: dinero,
+  precioVentaE6: dinero,
+  fuente: z.string(),
+});
+
+export const RechazoHistorico = z.object({
+  fila: z.number().int(),
+  causa: z.string(),
+  datos: z.record(z.string(), z.string().nullable()).nullable(),
+});
+
+export const TotalHistorico = z.object({
+  monedaCodigo: z.string(),
+  compras: z.number().int(),
+  divisaComprada: dinero,
+  basePagada: dinero,
+  ventas: z.number().int(),
+  divisaVendida: dinero,
+  baseCobrada: dinero,
+});
+
+export const Lote = z.object({
+  id,
+  archivoOrigen: z.string(),
+  cajaId: id,
+  filasLeidas: z.number().int(),
+  filasImportadas: z.number().int(),
+  filasRechazadas: z.number().int(),
+  importadoPor: id,
+  importadoEn: fecha,
+  observaciones: nulo(z.string()),
+});
+
+/** POST /api/historico/simular: lo que entraría, sin guardar nada. */
+export const SimulacionHistorico = z.object({
+  archivo: z.string(),
+  caja: z.object({ id, nombre: z.string() }),
+  yaImportado: nulo(z.object({ id, archivoOrigen: z.string(), importadoEn: fecha })),
+  dias: z.array(z.string()),
+  avisos: z.array(z.string()),
+  filasLeidas: z.number().int(),
+  operaciones: z.array(OperacionLeida),
+  porConfirmar: z.array(RedondeoPorConfirmar),
+  canjes: z.array(CanjeHistorico),
+  rechazos: z.array(RechazoHistorico),
+  totales: z.array(TotalHistorico),
+});
+
+/** POST /api/historico: el lote y lo mismo que la simulación. */
+export const ImportacionHistorico = SimulacionHistorico.extend({ lote: Lote });
+
+/** GET /api/historico/lotes/:id */
+export const LoteConRechazos = z.object({ lote: Lote, rechazos: z.array(RechazoHistorico) });
+
+/** GET /api/operaciones/por-revisar: con su nota de redondeo. */
+export const PorRevisar = Operacion.extend({
+  idOrigen: nulo(z.string()),
+  nota: z.string(),
+  calce: nulo(Calce),
+  montoCalculado: nulo(dinero),
+});
+
+/** GET /api/operaciones/:id/notas */
+export const Nota = z.object({
+  id,
+  operacionId: id,
+  tipo: z.enum(["REDONDEO", "COMENTARIO"]),
+  calce: nulo(Calce),
+  montoCalculado: nulo(dinero),
+  texto: z.string(),
+  usuarioId: id,
+  creadaEn: fecha,
+});
+
+export type EntradaHistorico = z.input<typeof entradaHistorico>;
+export type SimulacionHistorico = z.infer<typeof SimulacionHistorico>;
+export type ImportacionHistorico = z.infer<typeof ImportacionHistorico>;
+export type Lote = z.infer<typeof Lote>;
+export type RechazoHistorico = z.infer<typeof RechazoHistorico>;
+export type CanjeHistorico = z.infer<typeof CanjeHistorico>;
+export type PorRevisar = z.infer<typeof PorRevisar>;
+export type Nota = z.infer<typeof Nota>;
+export type Calce = z.infer<typeof Calce>;
+/** Lo que manda la API (los mocks lo arman así). */
+export type SimulacionHistoricoApi = z.input<typeof SimulacionHistorico>;
+export type LoteApi = z.input<typeof Lote>;
+export type RechazoHistoricoApi = z.input<typeof RechazoHistorico>;
+export type PorRevisarApi = z.input<typeof PorRevisar>;
+export type NotaApi = z.input<typeof Nota>;
+
 export const RUTAS = {
   yo: "/api/yo",
   entrar: "/api/auth/sign-in/email",
@@ -396,6 +551,12 @@ export const RUTAS = {
   verificarCuenta: (id: number) => `/api/cuentas-cliente/${id}/verificar`,
   rechazarCuenta: (id: number) => `/api/cuentas-cliente/${id}/rechazar`,
   catalogo: "/api/catalogo",
+  simularHistorico: "/api/historico/simular",
+  historico: "/api/historico",
+  lotes: "/api/historico/lotes",
+  lote: (id: number) => `/api/historico/lotes/${id}`,
+  porRevisar: "/api/operaciones/por-revisar",
+  notas: (id: number) => `/api/operaciones/${id}/notas`,
 } as const;
 
 // ---------------------------------------------------------------------------

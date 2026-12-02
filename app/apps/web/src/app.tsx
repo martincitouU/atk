@@ -20,6 +20,7 @@ const Clientes = lazy(() => import("./pantallas/Clientes.tsx").then((m) => ({ de
 const Configuracion = lazy(() => import("./pantallas/Configuracion.tsx").then((m) => ({ default: m.Configuracion })));
 const Usuarios = lazy(() => import("./pantallas/Usuarios.tsx").then((m) => ({ default: m.Usuarios })));
 const Auditoria = lazy(() => import("./pantallas/Auditoria.tsx").then((m) => ({ default: m.Auditoria })));
+const Historico = lazy(() => import("./pantallas/Historico.tsx").then((m) => ({ default: m.Historico })));
 // El portal de clientes es su propio chunk: un cliente no descarga la ventanilla
 const portal = () => import("./pantallas/Portal/Portal.tsx");
 const acceso = () => import("./pantallas/Portal/Acceso.tsx");
@@ -88,6 +89,14 @@ export const rutas: RouteObject[] = [
         element: (
           <ConPermiso accion="administrar">
             <Auditoria />
+          </ConPermiso>
+        ),
+      },
+      {
+        path: "historico",
+        element: (
+          <ConPermiso accion="administrar">
+            <Historico />
           </ConPermiso>
         ),
       },

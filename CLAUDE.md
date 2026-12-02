@@ -64,7 +64,10 @@ La app debe:
 - **Front**: React + Vite + React Router, TanStack Query, react-hook-form.
   Estilos con CSS Modules y los tokens de `DESIGN.md` (sin Tailwind).
 - **Validación**: esquemas zod compartidos en `packages/shared`.
-- **Excel del histórico**: exceljs (no el paquete `xlsx` de npm).
+- **Excel del histórico**: exceljs (no el paquete `xlsx` de npm). Se lee en
+  `src/historico/excel.ts`; la interpretación de las filas, pura y con
+  tests, en `src/dominio/historico.ts`. El archivo viaja en base64 dentro
+  de JSON (la API solo acepta JSON).
 - **Tests**: Vitest.
 - Un solo contenedor sirve la API (`/api/*`) y el front compilado: mismo
   origen, sin CORS. La imagen es `app/Dockerfile`; arranca en
@@ -96,7 +99,8 @@ La app debe:
   `migrar()` se detiene si el hash de una aplicada cambió. `0001` se
   reescribió por última vez antes del primer despliegue de la app (no había
   ninguna base real); desde ese despliegue (2026-11-08), `0001` está
-  congelada y todo cambio es una migración nueva (`0002_cuenta_cliente`, ...).
+  congelada y todo cambio es una migración nueva (`0002_cuenta_cliente`,
+  `0003_historico`, `0004_canje_historico`, ...).
 - `0001` trae datos de referencia que valen en producción (monedas,
   parámetros, categorías de gasto). Los de ejemplo van en `semillas/`.
 - Las tablas de Better Auth (`user`, `session`, `account`, `verification`)
@@ -125,12 +129,17 @@ La app debe:
   reexporta, así los servicios no cambian sus imports.
 - Redondeo a favor de la casa: lo que paga, hacia abajo; lo que cobra,
   hacia arriba; márgenes y costos, al más cercano.
+- Excepción legal: el pago en efectivo se redondea a la decena según la
+  Ley 20.956 (termina en 1–5 baja, 6–9 sube; 1.255 → 1.250), con
+  `redondearEfectivo()`. Hoy se aplica solo al histórico; en la Ventanilla
+  todavía no (decidir aparte: cambia lo que cobra la caja).
 - La tabla de auditoría tiene triggers que abortan `UPDATE` y `DELETE`.
 
 ### Lógica de negocio (`apps/api/src/servicios/`)
 - Un archivo por tema: `cotizaciones`, `operaciones`, `caja`, `turnos`,
   `gastos`, `clientes`, `auditoria`, `resumen`, `cuentas` (portal de
-  clientes), `usuarios` e `inicializacion`. Cada acción pública abre su
+  clientes), `usuarios`, `historico` (importación del Excel y notas de
+  seguimiento) e `inicializacion`. Cada acción pública abre su
   propia transacción `IMMEDIATE` y audita dentro de ella.
 - Excepción: la cuenta de Better Auth vive en otra conexión. Se crea antes
   de la transacción y, si esta falla, se borra (`borrarCuenta`).
@@ -175,7 +184,7 @@ La app debe:
   cambian de sección (F5 es Configuración: no recarga la página).
 - **Roles**: `apps/web/src/api/permisos.ts` copia los `exigirRol` de los
   servicios para ocultar lo que la API negaría (la Jornada, el reverso, el
-  gasto sin efectivo, Usuarios y Auditoría). Si cambia un rol en un
+  gasto sin efectivo, Usuarios, Auditoría e Histórico). Si cambia un rol en un
   servicio, se cambia también ahí (tiene su test).
 - **Portal de clientes** (`/mi`, `apps/web/src/pantallas/Portal/`): registro,
   ingreso, cuenta por activar o rechazada, mis operaciones (desde el lado del
@@ -280,6 +289,24 @@ sudo docker compose -f /srv/atk/compose.yaml exec app node apps/api/src/cli/inic
   conserva la regla con que se cobró.
 - La divisa siempre es efectivo; `medio_pago` es cómo se pagan los pesos.
   Solo EFECTIVO mueve los pesos de la caja.
+- Histórico (RF-13), Excel mensual: las filas `FECHA: dd/mm/aaaa` abren cada
+  día y cada operación trae `id | entra | moneda | tasa | sale | moneda`, con
+  `sale = entra × tasa` (en una venta la tasa es divisa por peso; se guarda
+  el precio en pesos que sale de los montos). Si el total es una fórmula sin
+  resultado guardado, se calcula. Entra
+  CONFIRMADA (`origen = MIGRACION`), al inicio de su día (no hay hora) y
+  **sin mover la caja** (es pasado). Si los pesos no calzan con divisa ×
+  tasa, quien importa confirma el redondeo y queda una nota REDONDEO en
+  `nota_operacion` (solo inserción) hasta que alguien la comenta. El mismo
+  archivo (SHA-256) no entra dos veces; un id ya importado ese mes se
+  rechaza, así se puede resubir el mes corregido.
+- Canje entre dos divisas en el histórico (decidido con el equipo): entra
+  como COMPRA de lo que entra + VENTA de lo que sale por los mismos pesos P,
+  enlazadas en `canje_historico` (migración 0004). P no está en el Excel: se
+  estima con el precio de compra promedio de esa divisa ese día (o el más
+  cercano del archivo) y, si no hay, con el de venta de la otra
+  (`valorarCanjes`). Quien importa lo confirma. El volumen de compras y
+  ventas en pesos sube con estos pesos que nunca cambiaron de mano.
 - Umbrales UAF en USD (ficha desde 5.000, ROE sobre 10.000), con el
   equivalente calculado con la referencia del USD y guardado en la operación.
 
@@ -319,9 +346,9 @@ sudo docker compose -f /srv/atk/compose.yaml exec app node apps/api/src/cli/inic
 - Registro diferido: hora real del mismo día en que se abrió el turno.
 - Fidelización (RF-18): la categoría reduce el margen en un % igual para
   todas las divisas, sin autorización; una tasa manual la reemplaza.
-- Histórico (RF-13): quien importa elige la caja del lote (`lote_migracion.caja_id`).
+- Histórico (RF-13): por defecto va a la caja principal (la primera activa);
+  se puede elegir otra (`lote_migracion.caja_id`).
 - ROE: ¿se suman las operaciones fraccionadas de un cliente en el día?
-- ¿Se aplica el redondeo del efectivo a $10?
 
 ## Decisiones pendientes
 
@@ -330,4 +357,3 @@ sudo docker compose -f /srv/atk/compose.yaml exec app node apps/api/src/cli/inic
 - Obligaciones del cliente ante la UAF y la Ley 21.719: confirmar con el
   cliente antes de diseñar las tablas. Con datos reales en `us-east-2`
   (EE.UU.) hay transferencia internacional de datos personales.
-- Formato del histórico (Excel, CSV, papel).

@@ -11,8 +11,10 @@ import {
   entradaAbrirTurno,
   entradaCerrarTurno,
   entradaCliente,
+  entradaComentario,
   entradaContrasena,
   entradaGasto,
+  entradaHistorico,
   entradaIngresoRetiro,
   entradaOperacion,
   entradaPublicacion,
@@ -177,6 +179,15 @@ export function handlers(e: m.Estado): HttpHandler[] {
         usuarioId: consulta(url, "usuarioId"),
       }),
     )),
+
+    // Histórico (solo ADMIN) y notas de seguimiento. La ruta fija va antes que la de :id.
+    http.post(en(RUTAS.simularHistorico), manejar(async ({ request }) => m.simularHistorico(e, await cuerpo(request, entradaHistorico)))),
+    http.post(en(RUTAS.historico), manejar(async ({ request }) => m.importarHistorico(e, await cuerpo(request, entradaHistorico)), 201)),
+    http.get(en(RUTAS.lotes), manejar(() => m.listarLotes(e))),
+    http.get(conId(RUTAS.lote), manejar(({ params }) => m.loteConRechazos(e, id(params)))),
+    http.get(en(RUTAS.porRevisar), manejar(() => m.porRevisar(e))),
+    http.get(conId(RUTAS.notas), manejar(({ params }) => m.notasDe(e, id(params)))),
+    http.post(conId(RUTAS.notas), manejar(async ({ request, params }) => m.comentar(e, id(params), (await cuerpo(request, entradaComentario)).texto), 201)),
 
     // Resumen y catálogo (los parámetros y las categorías de gasto vienen en el catálogo)
     http.get(en(RUTAS.resumen), manejar(({ url }) => m.resumen(e, consulta(url, "fecha")))),

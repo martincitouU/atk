@@ -173,6 +173,49 @@ Entrada para crear una operación:
 | `POST /api/gastos/:id/reversar` | S A | `{ motivo }` | |
 | `GET /api/gastos` | C S A | `?desde=&hasta=&estado=` | `estado`: VIGENTE o REVERSADO. |
 
+### Histórico (RF-13)
+
+El Excel mensual de la casa: filas de fecha (`FECHA: 01/12/2026`) que abren
+cada día y, debajo, una operación por fila con `id | monto que entra |
+moneda que entra | tasa | monto que sale | moneda que sale`. Si entra divisa
+y salen pesos, la casa COMPRÓ; si entran pesos y sale divisa, VENDIÓ.
+Siempre `sale = entra × tasa`: en una venta la tasa es divisa por peso
+(`$150.000 × 0,00105 = US$ 157,50`) y la operación guarda el precio en pesos
+que sale de los montos. Se saltan el título, el encabezado de cada día y las
+filas `Total día:`; las monedas pueden venir con nombre (`DOLAR`, `EURO`,
+`REAL`). Si el total viene vacío (una fórmula sin resultado guardado), se
+calcula.
+
+Un **canje** entre dos divisas (entran USD, salen EUR) entra como una COMPRA
+de lo que entra y una VENTA de lo que sale, las dos por los mismos pesos P,
+sin `idOrigen` y enlazadas en `canje_historico`. P se estima con el precio
+de compra promedio de la divisa que entra ese día (o el día más cercano del
+archivo); si no hubo compras, con el de venta de la que sale; si tampoco,
+el canje se rechaza.
+
+| Método y ruta | Roles | Entrada | Notas |
+|---|---|---|---|
+| `POST /api/historico/simular` | A | `{ nombre, contenido, mapeo?, cajaId? }` | No guarda nada. Devuelve `filasLeidas`, `dias`, `operaciones`, `porConfirmar`, `canjes`, `rechazos`, `totales` por divisa (para conciliar; sin los canjes), `avisos` y `yaImportado` (el lote, si el archivo ya entró). |
+| `POST /api/historico` | A | Igual, más `confirmarRedondeos` y `confirmarCanjes` | 201 con `{ lote, ...lo de simular }`. Si hay `porConfirmar` y no viene `confirmarRedondeos: true`, 409 `REDONDEOS_SIN_CONFIRMAR`; si hay `canjes` y no viene `confirmarCanjes: true`, 409 `CANJES_SIN_CONFIRMAR`. `lote.filasImportadas` cuenta filas: un canje es una fila y dos operaciones. |
+| `GET /api/historico/lotes` | A | — | Lotes importados, del más reciente. |
+| `GET /api/historico/lotes/:id` | A | — | `{ lote, rechazos: [{ fila, causa, datos }] }`. |
+
+- `contenido`: el `.xlsx` en base64, hasta 7 MB. Se lee la primera hoja.
+- `mapeo`: columnas de cada dato, `{ id, montoEntra, monedaEntra, tasa, montoSale, monedaSale, filaInicial }`; por defecto A–F desde la fila 1.
+- `cajaId`: por defecto, la caja principal (la primera activa).
+- Las operaciones entran CONFIRMADAS con `origen: "MIGRACION"`, `idOrigen` (el id de la planilla) y `realizadaEn` al inicio de su día: no traen hora. **No mueven la caja** ni tienen margen.
+- `calce` de cada operación de `porConfirmar`: `REDONDEO_LEGAL` (pesos en efectivo, Ley 20.956, a la decena), `REDONDEO_PESO` (a la unidad mínima: el peso o el centavo) o `DIFERENCIA`. El total es lo que sale (`monedaTotal`, con `decimalesTotal`): pesos en una COMPRA, la divisa en una VENTA. Trae `tipo`, `montoBase`, `montoDivisa` (lo que se guarda), `montoCalculado` (monto × tasa en la unidad mínima de `monedaTotal`), `totalExacto` (sin redondear, en formato chileno) y `totalEscrito` (lo del Excel, o `null` si se calculó). Cada una queda con una nota de seguimiento.
+- Cada canje de `canjes`: `{ fila, fecha, idOrigen, monedaEntra, montoEntra, decimalesEntra, tasaE6 (la del Excel), monedaSale, montoSale, decimalesSale, calce, montoCalculado, totalExacto, totalEscrito, montoBase (P), precioCompraE6, precioVentaE6, fuente }`. `fuente` dice de dónde salió P («compras de USD del 01-12-2026 (el día más cercano)»). Si su total no calza, la nota va en la venta.
+- Errores: `ARCHIVO_INVALIDO` (no es .xlsx), `ARCHIVO_YA_IMPORTADO`, `SIN_OPERACIONES`, `MAPEO_INVALIDO`. Un id ya importado ese mes en otro lote se rechaza como fila: así se puede resubir el mes corregido.
+
+### Seguimiento de operaciones
+
+| Método y ruta | Roles | Entrada | Notas |
+|---|---|---|---|
+| `GET /api/operaciones/por-revisar` | S A | — | Operaciones con nota de redondeo y sin comentario, con `nota`, `calce` y `montoCalculado` (en pesos si es COMPRA, en la divisa si es VENTA). |
+| `GET /api/operaciones/:id/notas` | C S A | — | `[{ tipo: "REDONDEO" \| "COMENTARIO", texto, calce, montoCalculado, usuarioId, creadaEn }]`. Las notas no se editan ni se borran. |
+| `POST /api/operaciones/:id/notas` | S A | `{ texto }` | 201. Un COMENTARIO; con él, la operación sale de «por revisar». |
+
 ### Consultas (RF-15, 16)
 
 | Método y ruta | Roles | Entrada | Notas |

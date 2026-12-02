@@ -1,0 +1,216 @@
+/*
+ * Histórico (RF-13): el Excel del mes en dos pasos, revisar e importar.
+ * Cartel gris, paneles y tablas de base.css y admin.css; aquí solo lo propio.
+ * Plano, como todo panel: la profundidad la dan el borde y la superficie.
+ */
+
+.historico {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+/* El archivo y la caja, en un grupo rotulado como un cuadro de diálogo */
+.historico-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px 18px;
+}
+
+.historico-archivo {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  gap: 12px;
+}
+
+.historico-archivo input[type="file"] {
+  padding: 8px 10px;
+  font-weight: 600;
+}
+
+.historico-columnas summary {
+  width: fit-content;
+  color: var(--tinta);
+  font-size: 13px;
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.historico-columnas[open] summary {
+  margin-bottom: 10px;
+}
+
+.historico-mapeo {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 8px 12px;
+}
+
+.historico-columnas .hint {
+  margin: 10px 0 0;
+}
+
+.historico-form .acciones .btn,
+.historico-pie .btn {
+  display: inline-flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: center;
+}
+
+/* Las cifras de la revisión: celdas rotuladas, como el pie de totales del libro */
+.historico-cifras {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr)) minmax(max-content, 1.6fr); /* Días: un rango de fechas */
+  margin: 0;
+  border-bottom: 1px solid var(--linea);
+  background: var(--cabecera);
+}
+
+.historico-cifras > div {
+  padding: 10px 18px;
+  border-right: 1px solid var(--linea);
+}
+
+.historico-cifras > div:last-child {
+  border-right: 0;
+}
+
+.historico-cifras dt {
+  color: var(--suave);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.historico-cifras dd {
+  margin: 4px 0 0;
+  font-size: 17px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.historico-avisos {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 0 18px;
+}
+
+.historico-avisos:not(:empty) {
+  padding-top: 14px;
+}
+
+/* Cada parte de la revisión, con su título y su tabla */
+.historico-sub {
+  border-top: 1px solid var(--linea);
+}
+
+.historico-avisos + .historico-sub,
+.historico-cifras + .historico-avisos:empty + .historico-sub {
+  margin-top: 14px;
+}
+
+.historico-sub > h3 {
+  margin: 0;
+  padding: 12px 18px 0;
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.historico-sub > .hint {
+  margin: 2px 0 0;
+  padding: 0 18px 10px;
+}
+
+.historico-sub > h3:last-child {
+  padding-bottom: 10px;
+}
+
+.historico-confirmo {
+  padding: 12px 18px 14px;
+}
+
+.historico-check {
+  flex-direction: row;
+  gap: 10px;
+  align-items: center;
+  color: var(--tinta);
+  font-size: 14px;
+  letter-spacing: 0;
+  cursor: pointer;
+}
+
+.historico-check input {
+  width: 20px;
+  min-height: 0;
+  height: 20px;
+  padding: 0;
+  accent-color: var(--vial);
+}
+
+.historico-causa {
+  font-weight: 600;
+}
+
+.historico-datos {
+  color: var(--suave);
+  font-size: 12px;
+}
+
+.historico-tasa {
+  color: var(--suave);
+  font-size: 12px;
+}
+
+.historico-pie {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 18px;
+  border-top: 1px solid var(--linea);
+}
+
+.historico-pie .acciones {
+  max-width: 520px;
+}
+
+/* El comentario, en la misma fila: campo y botón juntos */
+.historico-comentar {
+  display: flex;
+  gap: 6px;
+  min-width: 280px;
+}
+
+.historico-comentar input {
+  min-height: 32px;
+  padding: 4px 8px;
+  font-size: 13px;
+}
+
+.historico-comentar .btn {
+  min-height: 32px;
+  padding: 4px 12px;
+  font-size: 13px;
+}
+
+.historico-esqueleto {
+  height: 180px;
+  border-radius: var(--radio-panel);
+}
+
+@media (max-width: 899.98px) {
+  .historico-archivo,
+  .historico-cifras {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .historico-cifras > div {
+    border-right: 0;
+    border-bottom: 1px solid var(--linea);
+  }
+}

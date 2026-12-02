@@ -35,6 +35,7 @@ export const SECCIONES: readonly Seccion[] = [
   { ruta: "/configuracion", nombre: "Configuración", corto: "Config.", color: "var(--letrero-config)", tecla: "F5" },
   { ruta: "/usuarios", nombre: "Usuarios", corto: "Usuarios", color: "var(--letrero-config)", permiso: "administrar", admin: true },
   { ruta: "/auditoria", nombre: "Auditoría", corto: "Auditoría", color: "var(--letrero-config)", permiso: "administrar", admin: true },
+  { ruta: "/historico", nombre: "Histórico", corto: "Histórico", color: "var(--letrero-config)", permiso: "administrar", admin: true },
 ];
 
 const ROL: Record<Rol, string> = { ADMIN: "Administrador", SUPERVISOR: "Supervisor", CAJERO: "Cajero" };

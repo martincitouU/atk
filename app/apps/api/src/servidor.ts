@@ -22,6 +22,7 @@ import { rutasClientes } from "./rutas/clientes.ts";
 import { rutasConsultas } from "./rutas/consultas.ts";
 import { rutaRegistro, rutasCuentasCliente, rutasPortal } from "./rutas/cuentas.ts";
 import { rutasGastos } from "./rutas/gastos.ts";
+import { rutasHistorico } from "./rutas/historico.ts";
 import { rutasCotizaciones } from "./rutas/cotizaciones.ts";
 import { rutasOperaciones } from "./rutas/operaciones.ts";
 import { rutaPersonal, rutasUsuarios } from "./rutas/usuarios.ts";
@@ -103,6 +104,7 @@ export function construirServidor({ sqlite, db }: Conexion, opciones: OpcionesSe
         rutasCaja(personal, ctx);
         rutasClientes(personal, ctx);
         rutasGastos(personal, ctx);
+        rutasHistorico(personal, ctx);
         rutasConsultas(personal, ctx);
         rutasCuentasCliente(personal, ctx);
         rutaPersonal(personal, ctx);

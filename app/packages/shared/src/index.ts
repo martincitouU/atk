@@ -12,5 +12,6 @@ export * from "./constantes.ts";
 export * from "./cotizaciones.ts";
 export * from "./cuentas.ts";
 export * from "./gastos.ts";
+export * from "./historico.ts";
 export * from "./operaciones.ts";
 export * from "./rut.ts";

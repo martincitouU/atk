@@ -141,7 +141,7 @@ Docker); es esperado. Es útil desde la segunda ejecución en adelante.
 
 ```bash
 curl http://$(terraform -chdir=infra/terraform output -raw public_ip)/health
-# {"status":"ok","migraciones":["0001_esquema.sql","0002_cuenta_cliente.sql"],"configurada":false}
+# {"status":"ok","migraciones":["0001_esquema.sql","0002_cuenta_cliente.sql","0003_historico.sql","0004_canje_historico.sql"],"configurada":false}
 ```
 
 `migraciones` son las aplicadas a la base del disco de datos
