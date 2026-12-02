@@ -17,6 +17,13 @@ import {
   RespuestaRegistro,
   FilaArqueo,
   FilaPizarra,
+  ImportacionHistorico,
+  LoteConRechazos,
+  Lote,
+  Nota,
+  PorRevisar,
+  SimulacionHistorico,
+  type EntradaHistorico,
   Gasto,
   Movimiento,
   Operacion,
@@ -390,6 +397,48 @@ export const useAuditoria = (filtros: FiltrosAuditoria) =>
     queryFn: ({ signal }) => pedir(conConsulta(RUTAS.auditoria, { ...filtros, limite: "200" }), z.array(RegistroAuditoria), { signal }),
     placeholderData: keepPreviousData,
   });
+
+// ---------------------------------------------------------------------------
+// Histórico (RF-13) y seguimiento
+
+/** Qué entraría del Excel, sin guardar nada (solo ADMIN). */
+export function useSimularHistorico() {
+  return useMutation({ mutationFn: (entrada: EntradaHistorico) => enviar(RUTAS.simularHistorico, SimulacionHistorico, entrada) });
+}
+
+/** Importa el Excel: entran operaciones del pasado, así que cambian el libro, la jornada y lo por revisar. */
+export function useImportarHistorico() {
+  const invalidar = useInvalidar();
+  return useMutation({
+    mutationFn: (entrada: EntradaHistorico) => enviar(RUTAS.historico, ImportacionHistorico, entrada),
+    onSuccess: () => invalidar(["lotes"], ["por-revisar"], ["libro"], ["resumen"], ["auditoria"]),
+  });
+}
+
+export const useLotes = () => useQuery({ queryKey: ["lotes"], queryFn: ({ signal }) => pedir(RUTAS.lotes, z.array(Lote), { signal }) });
+
+/** Los rechazos de un lote; sin lote elegido, no consulta. */
+export const useLote = (id: number | null) =>
+  useQuery({ queryKey: ["lotes", id], queryFn: id === null ? skipToken : ({ signal }) => pedir(RUTAS.lote(id), LoteConRechazos, { signal }) });
+
+/** Operaciones con un redondeo sin aclarar (supervisor y admin). */
+export const usePorRevisar = () =>
+  useQuery({ queryKey: ["por-revisar"], queryFn: ({ signal }) => pedir(RUTAS.porRevisar, z.array(PorRevisar), { signal }) });
+
+export const useNotas = (operacionId: number | null) =>
+  useQuery({
+    queryKey: ["notas", operacionId],
+    queryFn: operacionId === null ? skipToken : ({ signal }) => pedir(RUTAS.notas(operacionId), z.array(Nota), { signal }),
+  });
+
+/** Un comentario de seguimiento: con él, la operación sale de «por revisar». */
+export function useComentar() {
+  const invalidar = useInvalidar();
+  return useMutation({
+    mutationFn: ({ operacionId, texto }: { operacionId: number; texto: string }) => enviar(RUTAS.notas(operacionId), Nota, { texto }),
+    onSuccess: (_nota, { operacionId }) => invalidar(["por-revisar"], ["notas", operacionId], ["auditoria"]),
+  });
+}
 
 // ---------------------------------------------------------------------------
 // El portal de clientes (/mi)

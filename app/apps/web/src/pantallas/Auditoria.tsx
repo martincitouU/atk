@@ -23,6 +23,9 @@ const TABLAS: Record<string, string> = {
   cuenta_cliente: "Cuenta del portal",
   usuario: "Usuario",
   casa: "Casa",
+  lote_migracion: "Lote del histórico",
+  nota_operacion: "Nota de seguimiento",
+  canje_historico: "Canje del histórico",
 };
 
 const ACCIONES: Record<string, string> = {

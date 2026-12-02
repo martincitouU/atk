@@ -14,8 +14,14 @@ import {
   type Cliente,
   type ClienteApi,
   type EntradaCliente,
+  type EntradaHistorico,
   type EntradaOperacion,
   type FilaArqueo,
+  type LoteApi,
+  type NotaApi,
+  type PorRevisarApi,
+  type RechazoHistoricoApi,
+  type SimulacionHistoricoApi,
   type FilaPizarra,
   type Gasto,
   type Moneda,
@@ -164,6 +170,8 @@ export type Estado = {
   cuentas: CuentaMock[];
   /** Unas filas de auditoría de ejemplo (la consulta del admin, RF-15). */
   auditoria: RegistroAuditoria[];
+  /** Lotes del histórico (RF-13) y las notas de seguimiento. */
+  historico: HistoricoMock;
   siguiente: { cotizacion: number; operacion: number; turno: number; movimiento: number; gasto: number; cliente: number };
 };
 
@@ -1223,6 +1231,204 @@ export function consultarAuditoria(e: Estado, f: FiltrosAuditoriaMock): Registro
 }
 
 // ---------------------------------------------------------------------------
+// Histórico (RF-13). El front no lee Excel: cualquier archivo da la misma
+// revisión de ejemplo, con la forma de la API (docs/api.md).
+
+type LoteMock = LoteApi & { contenido: string; rechazos: RechazoHistoricoApi[] };
+export type HistoricoMock = { lotes: LoteMock[]; porRevisar: PorRevisarApi[]; notas: NotaApi[] };
+
+const pesosMock = (monto: string) => "$" + formatearMonto(BigInt(monto), 0);
+
+function leidaDeEjemplo(fila: number, idOrigen: string, fecha: string, tipo: TipoOperacion, divisa: string, base: string, calculado: string) {
+  const calce = base === calculado ? "EXACTO" : "REDONDEO_LEGAL";
+  return { fila, fecha, idOrigen, tipo, monedaCodigo: "USD", montoDivisa: divisa, tasaE6: "950000000", montoBase: base, calce, montoCalculado: calculado } as const;
+}
+
+function revisionDeEjemplo(e: Estado, entrada: EntradaHistorico): SimulacionHistoricoApi {
+  exigirRol(usuarioActual(e), ["ADMIN"], "Importar el histórico");
+  const caja = e.cajas.find((c) => c.id === (entrada.cajaId ?? e.cajas[0]?.id));
+  exigir(caja, "CAJA_NO_EXISTE", `La caja ${entrada.cajaId} no existe`);
+  const previo = e.historico.lotes.find((l) => l.contenido === entrada.contenido);
+  return {
+    archivo: entrada.nombre,
+    caja,
+    yaImportado: previo ? { id: previo.id, archivoOrigen: previo.archivoOrigen, importadoEn: previo.importadoEn } : null,
+    dias: ["2026-10-01", "2026-10-02", "2026-10-03"],
+    avisos: [],
+    filasLeidas: 5,
+    operaciones: [
+      leidaDeEjemplo(2, "1", "2026-10-01", "COMPRA", "5000", "47500", "47500"),
+      leidaDeEjemplo(3, "2", "2026-10-01", "VENTA", "5000", "47500", "47500"),
+      leidaDeEjemplo(5, "3", "2026-10-02", "COMPRA", "132", "1250", "1254"),
+    ],
+    porConfirmar: [
+      {
+        fila: 5,
+        idOrigen: "3",
+        fecha: "2026-10-02",
+        monedaCodigo: "USD",
+        calce: "REDONDEO_LEGAL",
+        tipo: "COMPRA",
+        montoBase: "1250",
+        montoDivisa: "132",
+        monedaTotal: "CLP",
+        decimalesTotal: 0,
+        montoCalculado: "1254",
+        totalExacto: "1.254",
+        totalEscrito: "1.250",
+      },
+    ],
+    canjes: [
+      {
+        fila: 7,
+        fecha: "2026-10-03",
+        idOrigen: "5",
+        monedaEntra: "USD",
+        montoEntra: "10000",
+        decimalesEntra: 2,
+        tasaE6: "920000",
+        monedaSale: "EUR",
+        montoSale: "9200",
+        decimalesSale: 2,
+        calce: "EXACTO",
+        montoCalculado: "9200",
+        totalExacto: "92",
+        totalEscrito: null,
+        montoBase: "95000",
+        precioCompraE6: "950000000",
+        precioVentaE6: "1032608696",
+        fuente: "compras de USD del 01-10-2026 (el día más cercano)",
+      },
+    ],
+    rechazos: [
+      {
+        fila: 6,
+        causa: "La divisa GBP no está habilitada en la casa",
+        datos: { id: "4", montoEntra: "10", monedaEntra: "GBP", tasa: "1200", montoSale: "12000", monedaSale: "CLP" },
+      },
+    ],
+    totales: [{ monedaCodigo: "USD", compras: 2, divisaComprada: "5132", basePagada: "48750", ventas: 1, divisaVendida: "5000", baseCobrada: "47500" }],
+  };
+}
+
+export const simularHistorico = (e: Estado, entrada: EntradaHistorico) => revisionDeEjemplo(e, entrada);
+
+export function importarHistorico(e: Estado, entrada: EntradaHistorico) {
+  const r = revisionDeEjemplo(e, entrada);
+  const previo = r.yaImportado;
+  exigir(previo === null, "ARCHIVO_YA_IMPORTADO", `Este archivo ya se importó en el lote ${previo?.id} (${previo?.archivoOrigen})`);
+  exigir(
+    r.porConfirmar.length === 0 || entrada.confirmarRedondeos === true,
+    "REDONDEOS_SIN_CONFIRMAR",
+    `Hay ${r.porConfirmar.length} operaciones cuyo total no calza con monto × tasa: revíselas y confirme los redondeos`,
+  );
+  exigir(
+    r.canjes.length === 0 || entrada.confirmarCanjes === true,
+    "CANJES_SIN_CONFIRMAR",
+    `Hay ${r.canjes.length} canjes entre divisas valorados con precios estimados: revíselos y confirme`,
+  );
+  const ahora = iso(e.ahora());
+  const quien = usuarioActual(e).id;
+  const lote: LoteMock = {
+    id: e.historico.lotes.length + 1,
+    archivoOrigen: entrada.nombre,
+    cajaId: r.caja.id,
+    filasLeidas: r.filasLeidas,
+    filasImportadas: r.operaciones.length + r.canjes.length,
+    filasRechazadas: r.rechazos.length,
+    importadoPor: quien,
+    importadoEn: ahora,
+    observaciones: null,
+    contenido: entrada.contenido,
+    rechazos: r.rechazos,
+  };
+  e.historico.lotes.push(lote);
+
+  for (const p of r.porConfirmar) {
+    const leida = r.operaciones.find((o) => o.fila === p.fila);
+    if (!leida) continue;
+    const id = 1000 + e.historico.porRevisar.length + 1;
+    const nota =
+      "Redondeo del efectivo (Ley 20.956). Monto × tasa da $" + p.totalExacto +
+      "; el Excel dice $" + (p.totalEscrito ?? "") + "; se registró " + pesosMock(p.montoBase) + ".";
+    e.historico.porRevisar.push({
+      id,
+      tipo: leida.tipo,
+      monedaCodigo: leida.monedaCodigo,
+      montoDivisa: leida.montoDivisa,
+      medioPago: "EFECTIVO",
+      tasaAplicadaE6: leida.tasaE6,
+      montoBase: leida.montoBase,
+      margenBruto: null,
+      estado: "CONFIRMADA",
+      folioDte: null,
+      tipoDte: null,
+      clienteId: null,
+      motivoReverso: null,
+      realizadaEn: leida.fecha + "T03:00:00.000Z", // inicio del día en Coyhaique (UTC−3)
+      registroDiferido: false,
+      idOrigen: leida.idOrigen,
+      nota,
+      calce: p.calce,
+      montoCalculado: p.montoCalculado,
+    });
+    e.historico.notas.push({
+      id: e.historico.notas.length + 1,
+      operacionId: id,
+      tipo: "REDONDEO",
+      calce: p.calce,
+      montoCalculado: p.montoCalculado,
+      texto: nota,
+      usuarioId: quien,
+      creadaEn: ahora,
+    });
+  }
+  return { ...r, lote: vistaDeLote(lote) };
+}
+
+function vistaDeLote({ contenido: _contenido, rechazos: _rechazos, ...lote }: LoteMock): LoteApi {
+  return lote;
+}
+
+export function listarLotes(e: Estado): LoteApi[] {
+  exigirRol(usuarioActual(e), ["ADMIN"], "Ver los lotes del histórico");
+  return [...e.historico.lotes].reverse().map(vistaDeLote);
+}
+
+export function loteConRechazos(e: Estado, id: number) {
+  exigirRol(usuarioActual(e), ["ADMIN"], "Ver los lotes del histórico");
+  const lote = e.historico.lotes.find((l) => l.id === id);
+  exigir(lote, "LOTE_NO_EXISTE", `El lote ${id} no existe`);
+  return { lote: vistaDeLote(lote), rechazos: lote.rechazos };
+}
+
+export function porRevisar(e: Estado): PorRevisarApi[] {
+  exigirRol(usuarioActual(e), ["SUPERVISOR", "ADMIN"], "Ver las operaciones por revisar");
+  const comentadas = new Set(e.historico.notas.filter((n) => n.tipo === "COMENTARIO").map((n) => n.operacionId));
+  return e.historico.porRevisar.filter((o) => !comentadas.has(o.id));
+}
+
+export const notasDe = (e: Estado, operacionId: number): NotaApi[] => e.historico.notas.filter((n) => n.operacionId === operacionId);
+
+export function comentar(e: Estado, operacionId: number, texto: string): NotaApi {
+  const u = usuarioActual(e);
+  exigirRol(u, ["SUPERVISOR", "ADMIN"], "Comentar una operación");
+  exigir(e.historico.porRevisar.some((o) => o.id === operacionId), "OPERACION_NO_EXISTE", `La operación ${operacionId} no existe`);
+  const nota: NotaApi = {
+    id: e.historico.notas.length + 1,
+    operacionId,
+    tipo: "COMENTARIO",
+    calce: null,
+    montoCalculado: null,
+    texto: texto.trim(),
+    usuarioId: u.id,
+    creadaEn: iso(e.ahora()),
+  };
+  e.historico.notas.push(nota);
+  return nota;
+}
+
+// ---------------------------------------------------------------------------
 // Catálogo, parámetros y sesión
 
 /** GET /api/catalogo: la moneda base viene solo con código y decimales, y los parámetros adentro. */
@@ -1322,6 +1528,7 @@ export function crearEstado(ahora: () => Date = () => new Date()): Estado {
     clientes: [],
     cuentas: [],
     auditoria: [],
+    historico: { lotes: [], porRevisar: [], notas: [] },
     siguiente: { cotizacion: 1, operacion: 1, turno: 1, movimiento: 1, gasto: 1, cliente: 1 },
   };
   sembrar(e);
